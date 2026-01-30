@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Today's Order — MVP</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background:#0b0c10; color:#e8e8e8; }
+    .wrap { max-width: 760px; margin: 0 auto; padding: 22px; }
+    .card { background:#12141a; border:1px solid #24283a; border-radius:14px; padding:16px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .muted { color:#a8b0c0; font-size: 13px; line-height: 1.4; }
+    .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-top:12px; }
+    .pill { border:1px solid #2c3150; background:#0f1117; padding:8px 10px; border-radius:999px; font-size: 12px; color:#c7cbe0; }
+    button {
+      border:1px solid #2c3150; background:#1b2140; color:#e8e8e8;
+      padding:10px 12px; border-radius:10px; cursor:pointer; font-weight:600;
+    }
+    button:hover { filter: brightness(1.07); }
+    button:disabled { opacity:.55; cursor:not-allowed; }
+    .list { list-style:none; padding:0; margin: 14px 0 0; display:grid; gap:10px; }
+    .item {
+      border:1px solid #2c3150; background:#0f1117; border-radius:12px; padding:12px;
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      user-select:none;
+    }
+    .handle { display:flex; gap:10px; align-items:center; }
+    .grip { width:14px; height:14px; border-radius:4px; border:1px solid #3a4166; }
+    .label { font-size: 15px; }
+    .hint { font-size: 12px; color:#9aa3ba; }
+    .ok { color:#7CFC9A; }
+    .bad { color:#ff7a7a; }
+    .bar { height:8px; background:#0f1117; border:1px solid #2c3150; border-radius:999px; overflow:hidden; }
+    .fill { height:100%; width:0%; background:#7aa6ff; }
+    .toast { margin-top:12px; font-size: 13px; }
+    textarea { width:100%; min-height: 74px; border-radius:12px; border:1px solid #2c3150; background:#0f1117; color:#e8e8e8; padding:10px; }
+    .tiny { font-size: 12px; color:#a8b0c0; }
+    .split { display:grid; grid-template-columns: 1fr; gap:12px; margin-top: 12px; }
+    @media (min-width: 800px) { .split { grid-template-columns: 1.15fr 0.85fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>Today’s Order</h1>
+      <div class="muted">
+        Drag the 5 items into the correct order. One puzzle per day. (MVP)
+      </div>
+
+      <div class="row">
+        <div class="pill" id="datePill"></div>
+        <div class="pill">Attempts: <span id="attempts">0</span></div>
+        <div class="pill">Streak: <span id="streak">0</span></div>
+      </div>
+
+      <div class="split">
+        <div>
+          <div style="margin-top:14px" class="muted" id="prompt"></div>
+          <ul class="list" id="list"></ul>
+
+          <div class="row" style="margin-top:12px">
+            <button id="checkBtn">Check</button>
+            <button id="shuffleBtn" title="Randomize your current order">Shuffle</button>
+            <button id="resetBtn" title="Reset to initial daily scramble">Reset</button>
+          </div>
+
+          <div style="margin-top:12px">
+            <div class="muted">Progress</div>
+            <div class="bar"><div class="fill" id="progressFill"></div></div>
+            <div class="toast" id="toast"></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="muted" style="margin-top:14px">Share (copy/paste)</div>
+          <textarea id="shareBox" readonly></textarea>
+          <div class="row" style="margin-top:10px">
+            <button id="copyBtn">Copy</button>
+            <button id="newDayBtn" title="For testing only: simulate tomorrow">Simulate Tomorrow</button>
+          </div>
+          <div class="tiny" style="margin-top:8px">
+            Notes: This uses localStorage on this computer/browser to enforce “one puzzle per day.”
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* -----------------------------
+   MVP: Today's Order (single-file)
+   - daily puzzle derived from date
+   - drag-and-drop reorder
+   - attempts + streak stored locally
+-------------------------------- */
+
+// A small bank of globally-understandable ordering puzzles.
+// Each puzzle includes: prompt, items, and the correct order indices.
+const PUZZLES = [
+  {
+    prompt: "Order these by size: smallest → largest",
+    items: ["Ant", "Cat", "Human", "Car", "Airplane"],
+    correct: [0,1,2,3,4]
+  },
+  {
+    prompt: "Order these by typical daily time: earliest → latest",
+    items: ["Breakfast", "Lunch", "Dinner", "Midnight snack", "Morning coffee"],
+    // A reasonable “default” order:
+    correct: [4,0,1,2,3]
+  },
+  {
+    prompt: "Order these by distance: closest to you → farthest",
+    items: ["Your hand", "A tree", "A city", "The Moon", "The Sun"],
+    correct: [0,1,2,3,4]
+  },
+  {
+    prompt: "Order these by process: first → last",
+    items: ["Bake", "Mix", "Serve", "Shop", "Preheat oven"],
+    correct: [3,4,1,0,2]
+  },
+  {
+    prompt: "Order these by age: youngest → oldest",
+    items: ["Teenager", "Toddler", "Newborn", "Adult", "Senior"],
+    correct: [2,1,0,3,4]
+  },
+  {
+    prompt: "Order these by speed: slowest → fastest",
+    items: ["Walking", "Bicycle", "Car", "Train", "Jet"],
+    correct: [0,1,2,3,4]
+  },
+  {
+    prompt: "Order these by count: least → most",
+    items: ["A pair", "A dozen", "A hundred", "A handful", "A single"],
+    correct: [4,0,3,1,2]
+  },
+  {
+    prompt: "Order these by temperature feel: coldest → hottest",
+    items: ["Ice", "Room temperature", "Hot tea", "Freezer air", "Boiling water"],
+    correct: [0,3,1,2,4]
+  }
+];
+
+// --- Utilities ---
+function pad2(n){ return String(n).padStart(2,'0'); }
+function ymd(d){ return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; }
+
+// Deterministic hash for date string -> integer
+function hashString(str){
+  let h = 2166136261;
+  for (let i=0;i<str.length;i++){
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0);
+}
+
+// Deterministic shuffle based on seed
+function seededShuffle(arr, seed){
+  const a = arr.slice();
+  let s = seed >>> 0;
+  function rand(){
+    // xorshift32
+    s ^= s << 13; s >>>= 0;
+    s ^= s >> 17; s >>>= 0;
+    s ^= s << 5;  s >>>= 0;
+    return (s >>> 0) / 4294967296;
+  }
+  for (let i = a.length - 1; i > 0; i--){
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// --- State ---
+const LS_KEY = "todays_order_mvp_v1";
+let state = {
+  day: null,            // YYYY-MM-DD
+  puzzleIndex: 0,
+  order: [],            // current order of item indices
+  initialOrder: [],     // daily scramble
+  attempts: 0,
+  solved: false,
+  streak: 0,
+  lastSolvedDay: null,
+  testDayOffset: 0      // for simulate tomorrow
+};
+
+function loadState(){
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) Object.assign(state, JSON.parse(raw));
+  } catch(e){}
+}
+
+function saveState(){
+  localStorage.setItem(LS_KEY, JSON.stringify(state));
+}
+
+function getToday(){
+  const d = new Date();
+  d.setDate(d.getDate() + (state.testDayOffset || 0));
+  return d;
+}
+
+function ensureDailyPuzzle(){
+  const todayStr = ymd(getToday());
+  if (state.day === todayStr && state.order?.length === 5) return;
+
+  // New day: pick puzzle & create a scramble
+  state.day = todayStr;
+  const seed = hashString(todayStr);
+  state.puzzleIndex = seed % PUZZLES.length;
+
+  const puzzle = PUZZLES[state.puzzleIndex];
+  const indices = puzzle.items.map((_, i) => i);
+
+  // Create a daily scramble that is not already correct
+  let scrambled = seededShuffle(indices, seed);
+  const correct = puzzle.correct.join(",");
+  if (scrambled.join(",") === correct) {
+    scrambled = seededShuffle(indices, seed ^ 0x9e3779b9); // tweak
+  }
+
+  state.initialOrder = scrambled.slice();
+  state.order = scrambled.slice();
+  state.attempts = 0;
+  state.solved = false;
+
+  saveState();
+}
+
+function computeCorrectPositions(){
+  const puzzle = PUZZLES[state.puzzleIndex];
+  let correctCount = 0;
+  for (let i=0;i<puzzle.items.length;i++){
+    if (state.order[i] === puzzle.correct[i]) correctCount++;
+  }
+  return correctCount;
+}
+
+function buildShareString(){
+  const puzzleNumber = (state.puzzleIndex + 1);
+  const correctCount = computeCorrectPositions();
+  const puzzle = PUZZLES[state.puzzleIndex];
+
+  // Emoji line: green if position correct, red otherwise
+  let line = "";
+  for (let i=0;i<5;i++){
+    line += (state.order[i] === puzzle.correct[i]) ? "🟩" : "🟥";
+  }
+
+  const status = state.solved ? "Solved" : "In progress";
+  return [
+    `Today's Order #${puzzleNumber} — ${state.day}`,
+    `${status} • Attempts: ${state.attempts} • Correct spots: ${correctCount}/5`,
+    line,
+    `Prompt: ${puzzle.prompt}`
+  ].join("\n");
+}
+
+// --- UI ---
+const datePill = document.getElementById("datePill");
+const promptEl = document.getElementById("prompt");
+const listEl = document.getElementById("list");
+const toastEl = document.getElementById("toast");
+const attemptsEl = document.getElementById("attempts");
+const streakEl = document.getElementById("streak");
+const progressFill = document.getElementById("progressFill");
+const shareBox = document.getElementById("shareBox");
+
+const checkBtn = document.getElementById("checkBtn");
+const shuffleBtn = document.getElementById("shuffleBtn");
+const resetBtn = document.getElementById("resetBtn");
+const copyBtn = document.getElementById("copyBtn");
+const newDayBtn = document.getElementById("newDayBtn");
+
+let dragFromIndex = null;
+
+function render(){
+  const puzzle = PUZZLES[state.puzzleIndex];
+  datePill.textContent = `Puzzle Day: ${state.day}`;
+  promptEl.textContent = puzzle.prompt;
+
+  attemptsEl.textContent = state.attempts;
+  streakEl.textContent = state.streak;
+
+  // Progress bar: percent correct positions
+  const correctCount = computeCorrectPositions();
+  progressFill.style.width = `${(correctCount/5)*100}%`;
+
+  // Status message
+  if (state.solved){
+    toastEl.innerHTML = `<span class="ok">Solved.</span> Come back tomorrow for a new puzzle.`;
+  } else {
+    toastEl.innerHTML = `Correct positions: <b>${correctCount}/5</b>`;
+  }
+
+  // Disable actions if solved
+  checkBtn.disabled = state.solved;
+  shuffleBtn.disabled = state.solved;
+  resetBtn.disabled = state.solved;
+
+  // List render
+  listEl.innerHTML = "";
+  state.order.forEach((itemIndex, pos) => {
+    const li = document.createElement("li");
+    li.className = "item";
+    li.draggable = !state.solved;
+    li.dataset.pos = String(pos);
+
+    const left = document.createElement("div");
+    left.className = "handle";
+
+    const grip = document.createElement("div");
+    grip.className = "grip";
+
+    const label = document.createElement("div");
+    label.innerHTML = `<div class="label">${puzzle.items[itemIndex]}</div>
+                       <div class="hint">Drag to reorder</div>`;
+
+    left.appendChild(grip);
+    left.appendChild(label);
+
+    const right = document.createElement("div");
+    const isCorrect = (itemIndex === puzzle.correct[pos]);
+    right.innerHTML = isCorrect ? `<span class="ok">●</span>` : `<span class="bad">●</span>`;
+
+    li.appendChild(left);
+    li.appendChild(right);
+
+    // Drag handlers
+    li.addEventListener("dragstart", (e) => {
+      dragFromIndex = Number(li.dataset.pos);
+      e.dataTransfer.effectAllowed = "move";
+    });
+
+    li.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    });
+
+    li.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const toIndex = Number(li.dataset.pos);
+      if (dragFromIndex === null || dragFromIndex === toIndex) return;
+      const next = state.order.slice();
+      const [moved] = next.splice(dragFromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      state.order = next;
+      dragFromIndex = null;
+      saveState();
+      render();
+    });
+
+    listEl.appendChild(li);
+  });
+
+  // Share string
+  shareBox.value = buildShareString();
+}
+
+function checkSolution(){
+  const puzzle = PUZZLES[state.puzzleIndex];
+  state.attempts += 1;
+
+  const solvedNow = state.order.join(",") === puzzle.correct.join(",");
+  if (solvedNow){
+    state.solved = true;
+
+    // Streak logic: streak increments if yesterday solved
+    const today = new Date(state.day + "T00:00:00");
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const yStr = ymd(yesterday);
+
+    if (state.lastSolvedDay === yStr) state.streak = (state.streak || 0) + 1;
+    else state.streak = 1;
+
+    state.lastSolvedDay = state.day;
+  }
+
+  saveState();
+  render();
+}
+
+// Buttons
+checkBtn.addEventListener("click", checkSolution);
+
+shuffleBtn.addEventListener("click", () => {
+  // shuffle current order (non-deterministic)
+  const a = state.order.slice();
+  for (let i=a.length-1;i>0;i--){
+    const j = Math.floor(Math.random()*(i+1));
+    [a[i],a[j]] = [a[j],a[i]];
+  }
+  state.order = a;
+  saveState();
+  render();
+});
+
+resetBtn.addEventListener("click", () => {
+  state.order = state.initialOrder.slice();
+  saveState();
+  render();
+});
+
+copyBtn.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(shareBox.value);
+    toastEl.innerHTML = `<span class="ok">Copied.</span>`;
+  } catch {
+    // fallback: select text
+    shareBox.focus();
+    shareBox.select();
+    document.execCommand("copy");
+    toastEl.innerHTML = `<span class="ok">Copied.</span>`;
+  }
+});
+
+newDayBtn.addEventListener("click", () => {
+  // For local testing only
+  state.testDayOffset = (state.testDayOffset || 0) + 1;
+  saveState();
+  ensureDailyPuzzle();
+  render();
+});
+
+// Boot
+loadState();
+ensureDailyPuzzle();
+render();
+</script>
+</body>
+</html>
